@@ -28,28 +28,36 @@ export type MatchResult = {
   mutual: boolean;
 };
 
+/**
+ * Comparable form of a card's text: no case, Latin accents, bracketed parts, "feat." suffixes,
+ * spaces or punctuation. Letters, digits and combining marks of every script are kept (Hangul,
+ * Greek, Arabic, Devanagari, Thai...), so text in any language compares by its actual content.
+ * Returns "" when nothing comparable is left; callers treat that as a blank field, never a match.
+ */
 export const norm = (s: string | null | undefined) =>
   (s ?? "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
+    .normalize("NFC")
     .toLowerCase()
     .replace(/\(.*?\)|\[.*?\]/g, "")
     .replace(/\b(feat|ft|featuring)\b.*$/, "")
-    .replace(/[^a-z0-9\u0400-\u04ff\u3040-\u30ff\u4e00-\u9fff]+/g, "")
-    .trim();
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 function compareConnection(a: Profile, b: Profile): FieldResult[] {
   const out: FieldResult[] = [];
 
-  if (a.song && b.song) {
-    const ok =
-      norm(a.song) === norm(b.song) &&
-      (!a.song_artist || !b.song_artist || norm(a.song_artist) === norm(b.song_artist));
-    out.push({ key: "song", weight: 10, ok, detail: b.song });
+  const songA = norm(a.song);
+  const songB = norm(b.song);
+  if (songA && songB) {
+    const artistA = norm(a.song_artist);
+    const artistB = norm(b.song_artist);
+    const ok = songA === songB && (!artistA || !artistB || artistA === artistB);
+    out.push({ key: "song", weight: 10, ok, detail: b.song ?? undefined });
   }
 
-  const pa = [a.artist_a, a.artist_b].filter(Boolean).map(norm);
-  const pb = [b.artist_a, b.artist_b].filter(Boolean).map(norm);
+  const pa = [a.artist_a, a.artist_b].map(norm).filter(Boolean);
+  const pb = [b.artist_a, b.artist_b].map(norm).filter(Boolean);
   // the same artist twice isn't a hop: it would "match" any card that has that artist
   if (pa.length === 2 && pb.length === 2 && pa[0] !== pa[1] && pb[0] !== pb[1]) {
     const overlap = pa.filter((x) => pb.includes(x)).length;
@@ -77,8 +85,10 @@ function compareConnection(a: Profile, b: Profile): FieldResult[] {
     out.push({ key: "listening_age", weight: 2, ok: a.listening_age === b.listening_age, detail: b.listening_age });
   }
 
-  if (a.genre && b.genre) {
-    out.push({ key: "genre", weight: 4, ok: norm(a.genre) === norm(b.genre), detail: b.genre });
+  const genreA = norm(a.genre);
+  const genreB = norm(b.genre);
+  if (genreA && genreB) {
+    out.push({ key: "genre", weight: 4, ok: genreA === genreB, detail: b.genre ?? undefined });
   }
 
   if (a.play_threshold != null && b.play_threshold != null) {
