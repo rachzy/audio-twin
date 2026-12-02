@@ -16,7 +16,7 @@ const { currentUser } = await import("@/lib/data");
 const CITY = { id: 990101, name: "Testville", country: "US" };
 const twin = {
   city: CITY, age: 30, star_sign: "Leo", listens: "Evening", joined_month: 3, joined_year: 2015,
-  artist_a: "A", artist_b: "B",
+  artist_a: "A", artist_b: "B", song: "S",
 };
 const me = { city: CITY, age: 31, joined_year: 2016 };
 const submit = (patch: object = {}) =>
