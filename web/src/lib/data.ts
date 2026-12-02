@@ -60,7 +60,8 @@ export async function getProfiles(userId: string): Promise<{ twin: Profile; me: 
   return twin && me ? { twin, me } : null;
 }
 
-export async function findCandidates(user: User): Promise<Candidate[]> {
+/** All candidates, or with `onlyId` just that user if they are one (avoids the 2000-row cap dropping them). */
+export async function findCandidates(user: User, onlyId?: string): Promise<Candidate[]> {
   const mine = await getProfiles(user.id);
   if (!mine) return [];
 
@@ -106,6 +107,7 @@ export async function findCandidates(user: User): Promise<Candidate[]> {
         ELSE ST_Distance(ct.geog, my.me_geog) / 1000 END AS theirs
     ) d
     WHERE u.id <> ${user.id}
+      ${onlyId ? sql`AND u.id = ${onlyId}` : sql``}
       AND (d.mine <= ${RADIUS_KM} OR d.theirs <= ${RADIUS_KM})
     LIMIT 2000`;
 
@@ -124,6 +126,12 @@ export async function findCandidates(user: User): Promise<Candidate[]> {
         b.result.ratio - a.result.ratio ||
         b.result.compared - a.result.compared,
     );
+}
+
+/** The other user as seen by `user`, or null when they aren't a candidate (out of range or nothing in common). */
+export async function findCandidate(user: User, id: string): Promise<Candidate | null> {
+  const [c] = await findCandidates(user, id);
+  return c ?? null;
 }
 
 export async function getConfirmations(me: string, other: string) {

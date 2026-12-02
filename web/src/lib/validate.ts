@@ -14,10 +14,13 @@ export type SubmitError =
   | { error: "twin_missing"; fields: (typeof TWIN_REQUIRED)[number][] }
   | { error: "me_min" }
   | { error: "rate_limited" }
+  | { error: "edit_limited" }
   | { error: "consent" }
   | { error: "too_young" };
 
 export const MIN_AGE = 16;
+
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const str = (v: unknown, max = 120) => {
   if (typeof v !== "string") return null;
@@ -64,4 +67,11 @@ export function validateProfiles(twin: Profile, me: Profile): SubmitError | null
   if (fields.length) return { error: "twin_missing", fields };
   if (!me.city || meFilledCount(me) < ME_MIN) return { error: "me_min" };
   return null;
+}
+
+/** True when two cards hold the same answers. Cities compare by id only (stored rows carry name/country too). */
+export function sameProfile(a: Profile, b: Profile): boolean {
+  return (Object.keys(a) as (keyof Profile)[]).every((k) =>
+    k === "city" ? (a.city?.id ?? null) === (b.city?.id ?? null) : (a[k] ?? null) === (b[k] ?? null),
+  );
 }

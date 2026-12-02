@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sql } from "@/lib/db";
-import { findCandidates, type User } from "@/lib/data";
+import { findCandidate, findCandidates, type User } from "@/lib/data";
 
 const CITIES = [
   { id: 990001, name: "Springfield", country: "US", lat: 39.8, lon: -89.64 }, // Illinois
@@ -44,5 +44,16 @@ describe("candidate search", () => {
     const ids = (await findCandidates(me)).map((c) => c.id);
     expect(ids).toContain(twin.id);
     expect(ids).not.toContain(stranger.id);
+  });
+
+  it("looks up a single candidate by id, and nobody who isn't one", async () => {
+    const me = await makeUser(990002, 990003);
+    const twin = await makeUser(990004, 990001);
+    const stranger = await makeUser(990004, 990005);
+
+    expect((await findCandidate(me, twin.id))?.id).toBe(twin.id);
+    expect(await findCandidate(me, stranger.id)).toBeNull();
+    expect(await findCandidate(me, me.id)).toBeNull();
+    expect(await findCandidate(me, "00000000-0000-0000-0000-000000000000")).toBeNull();
   });
 });
