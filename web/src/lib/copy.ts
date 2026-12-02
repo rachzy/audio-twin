@@ -162,6 +162,7 @@ const copy = {
       song_artist: "song artist",
       play_threshold: "play count",
     },
+    differentArtists: "two different artists in the hop",
     meMissingCity: "your city",
     meMissingMore: "{n} more of age / star sign / listening time / year joined",
     missing: "Still needed: {list}",
@@ -171,6 +172,7 @@ const copy = {
     submitting: "Saving…",
     errors: {
       twin_missing: "Your twin's card is missing: {list}",
+      same_artists: "The artist hop needs two different artists, as shown on your card.",
       me_min: "About you: add your city and at least 2 of age, star sign, listening time or year joined.",
       rate_limited: "Too many submissions from your network. Try again in an hour.",
       consent: "Please confirm you're 16 or older and agree to the Privacy Policy and Terms.",

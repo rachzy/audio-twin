@@ -23,3 +23,18 @@ describe("connection scoring", () => {
     expect(r.connection.map((f) => f.key)).toEqual(["artists"]);
   });
 });
+
+describe("artist hop", () => {
+  it("doesn't count one artist typed twice as the whole hop, or reveal the other artist", () => {
+    const victim = profile({ artist_a: "Taylor Swift", artist_b: "Phoebe Bridgers" });
+    const r = scoreMatch(profile({ artist_a: "Taylor Swift", artist_b: "taylor swift" }), profile({}), victim, profile({}), null, null);
+    expect(r.connection.find((f) => f.key === "artists")).toBeUndefined();
+    const back = scoreMatch(victim, profile({}), profile({ artist_a: "Taylor Swift", artist_b: "Taylor Swift" }), profile({}), null, null);
+    expect(back.connection.find((f) => f.key === "artists")).toBeUndefined();
+  });
+
+  it("still matches the same hop in either order", () => {
+    const r = scoreMatch(profile(card), profile({}), profile({ artist_a: card.artist_b, artist_b: card.artist_a }), profile({}), null, null);
+    expect(r.connection.find((f) => f.key === "artists")?.ok).toBe(true);
+  });
+});

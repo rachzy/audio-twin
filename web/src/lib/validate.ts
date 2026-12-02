@@ -1,9 +1,10 @@
+import { norm } from "./match";
 import { LISTENING_AGES, LISTEN_TIMES, STAR_SIGNS, type Profile } from "./types";
 
 /** Twin card fields the server rejects when blank. */
 export const TWIN_REQUIRED = [
   "city", "age", "star_sign", "listens", "joined_month", "joined_year",
-  "artist_a", "artist_b",
+  "artist_a", "artist_b", "song",
 ] as const satisfies readonly (keyof Profile)[];
 
 /** "About you" fields: city is required, plus at least ME_MIN of these. */
@@ -12,6 +13,7 @@ export const ME_MIN = 2;
 
 export type SubmitError =
   | { error: "twin_missing"; fields: (typeof TWIN_REQUIRED)[number][] }
+  | { error: "same_artists" }
   | { error: "me_min" }
   | { error: "rate_limited" }
   | { error: "consent" }
@@ -57,11 +59,15 @@ export function cleanProfile(p: Partial<Profile> | undefined): Profile {
   };
 }
 
+/** The artist hop names two different artists; the same name twice would match any card that has it. */
+export const sameArtists = (p: Profile) => !!p.artist_a && !!p.artist_b && norm(p.artist_a) === norm(p.artist_b);
+
 export const meFilledCount = (me: Profile) => ME_COUNTED.filter((k) => me[k] != null).length;
 
 export function validateProfiles(twin: Profile, me: Profile): SubmitError | null {
   const fields = TWIN_REQUIRED.filter((k) => twin[k] == null);
   if (fields.length) return { error: "twin_missing", fields };
+  if (sameArtists(twin)) return { error: "same_artists" };
   if (!me.city || meFilledCount(me) < ME_MIN) return { error: "me_min" };
   return null;
 }

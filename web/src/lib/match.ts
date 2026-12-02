@@ -50,7 +50,8 @@ function compareConnection(a: Profile, b: Profile): FieldResult[] {
 
   const pa = [a.artist_a, a.artist_b].filter(Boolean).map(norm);
   const pb = [b.artist_a, b.artist_b].filter(Boolean).map(norm);
-  if (pa.length === 2 && pb.length === 2) {
+  // the same artist twice isn't a hop: it would "match" any card that has that artist
+  if (pa.length === 2 && pb.length === 2 && pa[0] !== pa[1] && pb[0] !== pb[1]) {
     const overlap = pa.filter((x) => pb.includes(x)).length;
     // one of two matching is ambiguous (likely a typo), so it's skipped
     if (overlap !== 1) {
