@@ -77,4 +77,15 @@ describe("candidate search", () => {
     expect((await findCandidate(me, dropped.id))?.id).toBe(dropped.id);
     expect(await findCandidate(me, me.id)).toBeNull();
   });
+
+  it("looks up a single candidate by id, and nobody who isn't one", async () => {
+    const me = await makeUser(990002, 990003);
+    const twin = await makeUser(990004, 990001);
+    const stranger = await makeUser(990004, 990005);
+
+    expect((await findCandidate(me, twin.id))?.id).toBe(twin.id);
+    expect(await findCandidate(me, stranger.id)).toBeNull();
+    expect(await findCandidate(me, me.id)).toBeNull();
+    expect(await findCandidate(me, "00000000-0000-0000-0000-000000000000")).toBeNull();
+  });
 });

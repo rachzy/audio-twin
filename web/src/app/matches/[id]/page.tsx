@@ -9,8 +9,7 @@ import { fmt, t, type Dict } from "@/lib/copy";
 import type { Direction, FieldResult } from "@/lib/match";
 import type { Metadata } from "next";
 import { NOINDEX } from "@/lib/seo";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { UUID } from "@/lib/validate";
 
 export const metadata: Metadata = { title: "Match", robots: NOINDEX };
 
@@ -25,9 +24,9 @@ export default function MatchPage(props: PageProps<"/matches/[id]">) {
 async function Match({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const user = await currentUser();
-  if (!user) notFound();
+  if (!user || !UUID.test(id)) notFound();
 
-  const candidate = UUID.test(id) ? await findCandidate(user, id) : null;
+  const candidate = await findCandidate(user, id);
   if (!candidate) notFound();
 
   const [{ iConfirmed, theyConfirmed }, other] = await Promise.all([getConfirmations(user.id, id), getUserById(id)]);

@@ -4,18 +4,19 @@ import { cookies } from "next/headers";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { sql } from "@/lib/db";
-import { SESSION_COOKIE, currentUser } from "@/lib/data";
+import { SESSION_COOKIE, currentUser, findCandidate } from "@/lib/data";
+import { UUID } from "@/lib/validate";
 import { increment, isClientEvent } from "@/lib/analytics";
 import { CAMPAIGN_COOKIE, campaignFromCookie, normalizeCampaign } from "@/lib/campaigns";
 import { confirmPair } from "@/lib/pairs";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const currentCampaign = async () => campaignFromCookie((await cookies()).get(CAMPAIGN_COOKIE)?.value);
 
 export async function confirmTwin(otherId: string) {
   const user = await currentUser();
   if (!user || user.id === otherId || !UUID.test(otherId)) return;
+  // Only someone the user can actually see as a candidate; this also rejects unknown ids before the FK does.
+  if (!(await findCandidate(user, otherId))) return;
   const [row] = await sql<{ campaign: string }[]>`SELECT campaign FROM users WHERE id = ${user.id}`;
   await confirmPair(user.id, otherId, row?.campaign ?? "direct");
   refresh();

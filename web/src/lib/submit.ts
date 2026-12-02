@@ -2,13 +2,18 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { cookies, headers } from "next/headers";
 import { sql } from "@/lib/db";
-import { SESSION_COOKIE, currentUser, hashToken, rateLimited } from "@/lib/data";
+import { SESSION_COOKIE, currentUser, getProfiles, hashToken, rateLimited } from "@/lib/data";
 import { increment } from "@/lib/analytics";
 import { CAMPAIGN_COOKIE, campaignFromCookie } from "@/lib/campaigns";
-import { MIN_AGE, cleanProfile, cleanString, validateProfiles, type SubmitError } from "@/lib/validate";
+import { MIN_AGE, cleanProfile, cleanString, sameProfile, validateProfiles, type SubmitError } from "@/lib/validate";
 import type { Submission } from "@/lib/types";
 
 const RETENTION_DAYS = 60;
+/**
+ * Saves per existing user per day. Each save shows a fresh ✓/✕ per field on every match, so unlimited
+ * edits would let someone work out another user's answers and pose as their perfect match.
+ */
+const EDITS_PER_DAY = 5;
 
 const ADJ = ["Velvet", "Neon", "Lo-fi", "Midnight", "Electric", "Cosmic", "Vinyl", "Golden", "Static", "Echo"];
 const NOUN = ["Otter", "Fox", "Moth", "Heron", "Lynx", "Comet", "Panda", "Raven", "Koi", "Owl"];
@@ -32,7 +37,11 @@ export async function submitProfiles(input: Submission): Promise<SubmitError | n
   if (!existing) {
     const ip = (await headers()).get("x-forwarded-for")?.split(",")[0].trim() ?? "unknown";
     if (await rateLimited(`submit:${hashToken(ip)}`, 5, 3600)) return { error: "rate_limited" };
+  } else if (await rateLimited(`edit:${existing.id}`, EDITS_PER_DAY, 86400)) {
+    return { error: "edit_limited" };
   }
+  const before = existing ? await getProfiles(existing.id) : null;
+  const answersChanged = !!before && !(sameProfile(twin, before.twin) && sameProfile(me, before.me));
   const token = existing?.token ?? randomBytes(24).toString("base64url");
   const store = await cookies();
   const campaign = campaignFromCookie(store.get(CAMPAIGN_COOKIE)?.value);
@@ -55,6 +64,10 @@ export async function submitProfiles(input: Submission): Promise<SubmitError | n
         INSERT INTO profiles ${tx(row)}
         ON CONFLICT (user_id, kind) DO UPDATE SET ${tx(row, Object.keys(rest).concat("city_id") as (keyof typeof row)[])}`;
     }
+
+    // A confirmation vouches for the answers as they were; changed answers need confirming again.
+    // confirmed_pairs stays, so a re-confirmed pair isn't counted twice in analytics.
+    if (answersChanged) await tx`DELETE FROM confirmations WHERE from_user = ${id} OR to_user = ${id}`;
 
     // Inside the transaction: only counted if the card is actually persisted. Edits aren't new cards.
     if (inserted) await increment(tx, "card_submitted", campaign);
