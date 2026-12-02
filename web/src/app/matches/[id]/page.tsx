@@ -3,12 +3,14 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { confirmTwin } from "../../actions";
 import { Avatar } from "@/components/Avatar";
-import { currentUser, findCandidates, getConfirmations, getUserById } from "@/lib/data";
+import { currentUser, findCandidate, getConfirmations, getUserById } from "@/lib/data";
 import { fieldDetail } from "@/lib/format";
 import { fmt, t, type Dict } from "@/lib/copy";
 import type { Direction, FieldResult } from "@/lib/match";
 import type { Metadata } from "next";
 import { NOINDEX } from "@/lib/seo";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const metadata: Metadata = { title: "Match", robots: NOINDEX };
 
@@ -25,7 +27,7 @@ async function Match({ params }: { params: Promise<{ id: string }> }) {
   const user = await currentUser();
   if (!user) notFound();
 
-  const candidate = (await findCandidates(user)).find((c) => c.id === id);
+  const candidate = UUID.test(id) ? await findCandidate(user, id) : null;
   if (!candidate) notFound();
 
   const [{ iConfirmed, theyConfirmed }, other] = await Promise.all([getConfirmations(user.id, id), getUserById(id)]);
