@@ -60,9 +60,28 @@ export async function getProfiles(userId: string): Promise<{ twin: Profile; me: 
   return twin && me ? { twin, me } : null;
 }
 
-export async function findCandidates(user: User): Promise<Candidate[]> {
+/** How many candidates the search keeps, strongest first. Far more than anyone scrolls. */
+export const CANDIDATE_LIMIT = 500;
+
+/**
+ * People who could be my twin: their "me" city is near my twin card's city, or their twin card's city
+ * is near my "me" city. A same-named city in the same country counts as a hit (distance 0), because the
+ * card only shows a name and the person filling it can't tell which Springfield is meant.
+ *
+ * Nearby cities are found first through the cities' spatial and name indexes, then only the profiles in
+ * those cities (profiles_kind_city_idx), so the cost depends on how many people are nearby, not on how
+ * many signed up. Rows are ranked by a rough score in SQL before the cut, so the cut drops the weakest
+ * candidates, and the order is stable across page loads (ties by id). `scoreMatch` does the real scoring.
+ *
+ * With `onlyId`, returns just that user if they are a candidate, without depending on the cut.
+ */
+export async function findCandidates(user: User, onlyId?: string): Promise<Candidate[]> {
   const mine = await getProfiles(user.id);
-  if (!mine) return [];
+  const t = mine?.twin;
+  const m = mine?.me;
+  if (!mine || !t?.city || !m?.city) return [];
+  const radiusM = RADIUS_KM * 1000;
+  const low = (v: string | null) => v?.trim().toLowerCase() || null;
 
   const rows = await sql<
     {
@@ -75,15 +94,55 @@ export async function findCandidates(user: User): Promise<Candidate[]> {
     }[]
   >`
     WITH mt AS (
-      SELECT c.geog, lower(c.name) AS name, c.country FROM profiles p JOIN cities c ON c.id = p.city_id
-      WHERE p.user_id = ${user.id} AND p.kind = 'twin'
+      SELECT geog, lower(name) AS name, country FROM cities WHERE id = ${t.city.id}
     ), mm AS (
-      SELECT c.geog, lower(c.name) AS name, c.country FROM profiles p JOIN cities c ON c.id = p.city_id
-      WHERE p.user_id = ${user.id} AND p.kind = 'me'
-    ), my AS (
-      SELECT
-        (SELECT geog FROM mt) AS twin_geog, (SELECT name FROM mt) AS twin_name, (SELECT country FROM mt) AS twin_country,
-        (SELECT geog FROM mm) AS me_geog, (SELECT name FROM mm) AS me_name, (SELECT country FROM mm) AS me_country
+      SELECT geog, lower(name) AS name, country FROM cities WHERE id = ${m.city.id}
+    ), near_twin AS (
+      -- where my twin may live: candidates whose "me" city is here
+      SELECT c.id FROM cities c, mt WHERE ST_DWithin(c.geog, mt.geog, ${radiusM})
+      UNION
+      SELECT c.id FROM cities c, mt WHERE lower(c.name) = mt.name AND c.country = mt.country
+    ), near_me AS (
+      -- where twins of people near me were placed: candidates whose twin card city is here
+      SELECT c.id FROM cities c, mm WHERE ST_DWithin(c.geog, mm.geog, ${radiusM})
+      UNION
+      SELECT c.id FROM cities c, mm WHERE lower(c.name) = mm.name AND c.country = mm.country
+    ), cand AS (
+      SELECT user_id FROM profiles WHERE kind = 'me' AND city_id IN (SELECT id FROM near_twin)
+      UNION
+      SELECT user_id FROM profiles WHERE kind = 'twin' AND city_id IN (SELECT id FROM near_me)
+    ), ranked AS (
+      -- Rough ranking with scoreMatch's weights, matches only. It only decides what survives the cut,
+      -- and runs before the distances so those are computed for the survivors only.
+      SELECT cand.user_id AS id,
+          (CASE WHEN lower(trim(bt.song)) = ${low(t.song)} THEN 10 ELSE 0 END)
+        + (CASE WHEN (lower(trim(bt.artist_a)) = ${low(t.artist_a)} AND lower(trim(bt.artist_b)) = ${low(t.artist_b)})
+                  OR (lower(trim(bt.artist_a)) = ${low(t.artist_b)} AND lower(trim(bt.artist_b)) = ${low(t.artist_a)})
+                THEN 8 ELSE 0 END)
+        + (CASE WHEN bt.shared_artists = ${t.shared_artists} THEN 6 ELSE 0 END)
+        + (CASE WHEN lower(trim(bt.genre)) = ${low(t.genre)} THEN 4 ELSE 0 END)
+        + (CASE WHEN bt.listening_age = ${t.listening_age} THEN 2 ELSE 0 END)
+        + (CASE WHEN bt.play_threshold = ${t.play_threshold} THEN 2 ELSE 0 END)
+        -- my twin card vs their "me"
+        + (CASE WHEN abs(bm.age - ${t.age}::int) <= 1 THEN 4 ELSE 0 END)
+        + (CASE WHEN bm.star_sign = ${t.star_sign} THEN 4 ELSE 0 END)
+        + (CASE WHEN bm.joined_year = ${t.joined_year} THEN 3 ELSE 0 END)
+        + (CASE WHEN bm.joined_month = ${t.joined_month} THEN 2 ELSE 0 END)
+        + (CASE WHEN bm.listens = ${t.listens} THEN 1 ELSE 0 END)
+        -- their twin card vs my "me"
+        + (CASE WHEN abs(bt.age - ${m.age}::int) <= 1 THEN 4 ELSE 0 END)
+        + (CASE WHEN bt.star_sign = ${m.star_sign} THEN 4 ELSE 0 END)
+        + (CASE WHEN bt.joined_year = ${m.joined_year} THEN 3 ELSE 0 END)
+        + (CASE WHEN bt.joined_month = ${m.joined_month} THEN 2 ELSE 0 END)
+        + (CASE WHEN bt.listens = ${m.listens} THEN 1 ELSE 0 END)
+        AS score
+      FROM cand
+      JOIN profiles bt ON bt.user_id = cand.user_id AND bt.kind = 'twin'
+      JOIN profiles bm ON bm.user_id = cand.user_id AND bm.kind = 'me'
+      WHERE cand.user_id <> ${user.id}
+        ${onlyId ? sql`AND cand.user_id = ${onlyId}` : sql``}
+      ORDER BY score DESC, cand.user_id
+      LIMIT ${CANDIDATE_LIMIT}
     )
     SELECT u.id, u.alias,
       to_jsonb(bt) - 'user_id' - 'kind' - 'city_id'
@@ -92,22 +151,21 @@ export async function findCandidates(user: User): Promise<Candidate[]> {
         || jsonb_build_object('city', jsonb_build_object('id', cm.id, 'name', cm.name, 'country', cm.country)) AS me,
       d.mine AS d_mine,
       d.theirs AS d_theirs
-    FROM my, users u
+    FROM ranked
+    JOIN users u ON u.id = ranked.id
     JOIN profiles bt ON bt.user_id = u.id AND bt.kind = 'twin'
     JOIN profiles bm ON bm.user_id = u.id AND bm.kind = 'me'
     JOIN cities ct ON ct.id = bt.city_id
     JOIN cities cm ON cm.id = bm.city_id
-    -- Cards show only the city name, so a same-named city in the same country counts as a hit:
-    -- the card filler can't know which Springfield their twin lives in.
+    CROSS JOIN mt CROSS JOIN mm
     CROSS JOIN LATERAL (SELECT
-      CASE WHEN my.twin_name = lower(cm.name) AND my.twin_country = cm.country THEN 0
-        ELSE ST_Distance(my.twin_geog, cm.geog) / 1000 END AS mine,
-      CASE WHEN lower(ct.name) = my.me_name AND ct.country = my.me_country THEN 0
-        ELSE ST_Distance(ct.geog, my.me_geog) / 1000 END AS theirs
+      CASE WHEN mt.name = lower(cm.name) AND mt.country = cm.country THEN 0
+        ELSE ST_Distance(mt.geog, cm.geog) / 1000 END AS mine,
+      CASE WHEN lower(ct.name) = mm.name AND ct.country = mm.country THEN 0
+        ELSE ST_Distance(ct.geog, mm.geog) / 1000 END AS theirs
     ) d
-    WHERE u.id <> ${user.id}
-      AND (d.mine <= ${RADIUS_KM} OR d.theirs <= ${RADIUS_KM})
-    LIMIT 2000`;
+    WHERE d.mine <= ${RADIUS_KM} OR d.theirs <= ${RADIUS_KM}
+    ORDER BY ranked.score DESC, u.id`;
 
   return rows
     .map((r) => ({
@@ -122,8 +180,15 @@ export async function findCandidates(user: User): Promise<Candidate[]> {
       (a, b) =>
         Number(b.result.mutual) - Number(a.result.mutual) ||
         b.result.ratio - a.result.ratio ||
-        b.result.compared - a.result.compared,
+        b.result.compared - a.result.compared ||
+        (a.id < b.id ? -1 : 1),
     );
+}
+
+/** The other user as seen by `user`, or null when they aren't a candidate (out of range or nothing in common). */
+export async function findCandidate(user: User, id: string): Promise<Candidate | null> {
+  const [c] = await findCandidates(user, id);
+  return c ?? null;
 }
 
 export async function getConfirmations(me: string, other: string) {

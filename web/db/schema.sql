@@ -60,6 +60,14 @@ END $$;
 
 CREATE INDEX IF NOT EXISTS users_created_idx ON users (created_at);
 
+-- Candidate search looks up profiles by city. Checked first, because CREATE INDEX locks writes to the
+-- table even when the index already exists.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE tablename = 'profiles' AND indexname = 'profiles_kind_city_idx') THEN
+    CREATE INDEX profiles_kind_city_idx ON profiles (kind, city_id);
+  END IF;
+END $$;
+
 CREATE TABLE IF NOT EXISTS rate_limits (
   key           text PRIMARY KEY,
   window_start  timestamptz NOT NULL,

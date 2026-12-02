@@ -7,7 +7,7 @@ import { CityPicker } from "@/components/CityPicker";
 import { ChipField, Field, Label, Num, Text } from "@/components/inputs";
 import { fmt, t, type Dict } from "@/lib/copy";
 import { LISTENING_AGES, LISTEN_TIMES, STAR_SIGNS, emptyProfile, type Profile, type Submission } from "@/lib/types";
-import { ME_MIN, TWIN_REQUIRED, meFilledCount, type SubmitError } from "@/lib/validate";
+import { ME_MIN, TWIN_REQUIRED, meFilledCount, sameArtists, type SubmitError } from "@/lib/validate";
 
 const YEARS = Array.from({ length: new Date().getFullYear() - 2007 }, (_, i) => new Date().getFullYear() - i);
 
@@ -82,7 +82,10 @@ export function FindFlow({ initial }: { initial?: Omit<Submission, "consent"> })
       eyebrow: t.find.eyebrowTwin,
       title: t.find.titles.connection,
       bg: "from-[#065f46] via-[#059669] to-[#1ed760]",
-      missing: () => needTwin(["artist_a", "artist_b"]),
+      missing: () => [
+        ...needTwin(["artist_a", "artist_b", "song"]),
+        ...(sameArtists(twin) ? [t.find.differentArtists] : []),
+      ],
       body: (
         <>
           <p className="text-sm text-white/85">{L.connectionHint}</p>
@@ -107,8 +110,8 @@ export function FindFlow({ initial }: { initial?: Omit<Submission, "consent"> })
             render={(v) => v}
           />
           <p className="pt-2 text-sm font-semibold text-white/85">{L.playedLine}</p>
-          <Field label={L.song} req="optional">
-            <Text value={twin.song} onChange={tw("song")} placeholder={L.songTitle} />
+          <Field label={L.song} req="required">
+            <Text value={twin.song} onChange={tw("song")} placeholder={L.songTitle} required />
           </Field>
           <Field label={L.by} req="optional">
             <Text value={twin.song_artist} onChange={tw("song_artist")} placeholder={L.artist} />

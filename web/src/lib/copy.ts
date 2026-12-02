@@ -162,6 +162,7 @@ const copy = {
       song_artist: "song artist",
       play_threshold: "play count",
     },
+    differentArtists: "two different artists in the hop",
     meMissingCity: "your city",
     meMissingMore: "{n} more of age / star sign / listening time / year joined",
     missing: "Still needed: {list}",
@@ -171,8 +172,10 @@ const copy = {
     submitting: "Saving…",
     errors: {
       twin_missing: "Your twin's card is missing: {list}",
+      same_artists: "The artist hop needs two different artists, as shown on your card.",
       me_min: "About you: add your city and at least 2 of age, star sign, listening time or year joined.",
       rate_limited: "Too many submissions from your network. Try again in an hour.",
+      edit_limited: "You've changed your answers a lot today. Try again tomorrow.",
       consent: "Please confirm you're 16 or older and agree to the Privacy Policy and Terms.",
       too_young: "Sorry, you need to be 16 or older to use Audio Twin.",
       generic: "Something went wrong. Your answers are still here — try again.",
